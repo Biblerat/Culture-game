@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Questions à la chaîne</title>
+<meta name="claude:search" content="Duel de quiz à deux candidats, avec un chrono chacun, à animer en partage d’écran, dans le style d’un jeu télévisé. L’animateur saisit ses questions, les fait défiler, compte les bonnes réponses et peut ouvrir les réponses dans une fenêtre à part. Plateau bleu nuit et or.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#e9edfb;--panel:#fff;--ink:#111b52;--or:#f2b705;--ok:#137a4b;--ko:#b3263e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1442;--panel:#18225f;--ink:#f3f5ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0d1442;--panel:#18225f;--ink:#f3f5ff;color-scheme:dark}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.4 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:20px;text-align:center}
+.tableau{display:flex;justify-content:space-between;gap:12px}
+.case{flex:1;background:var(--panel);border:3px solid var(--or);border-radius:40px;padding:8px}
+.case b{display:block;font-size:clamp(3rem,12vw,6rem);line-height:1.1;font-variant-numeric:tabular-nums}
+.fin b#chrono{color:var(--ko)}
+#question{background:var(--panel);border-radius:16px;min-height:45vh;margin:20px 0;padding:24px;display:flex;flex-direction:column;justify-content:center;font-size:clamp(2rem,6vw,4rem);font-weight:700}
+#reponse{font-size:.7em;margin-top:16px;border-top:3px solid var(--or);padding-top:8px}
+button{font:inherit;font-weight:600;padding:12px 18px;margin:4px;border-radius:30px;border:2px solid var(--or);background:var(--panel);color:var(--ink);cursor:pointer}
+button.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+button.ko{background:var(--ko);border-color:var(--ko);color:#fff}
+details{margin-top:24px;text-align:left}
+textarea,input{font:inherit;width:100%;padding:8px;background:var(--panel);color:var(--ink);border:1px solid var(--or);border-radius:8px}
+input{width:10em}
+.case{opacity:.55}.case.actif{opacity:1;box-shadow:0 0 0 6px var(--or)}.case span{display:block;overflow-wrap:anywhere}
+button{font-size:.85rem;padding:8px 14px;box-shadow:0 3px 0 #0003;transition:transform .08s,filter .15s}
+button:hover{filter:brightness(1.12)}button:active{transform:translateY(3px);box-shadow:none}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#go{display:block;width:100%;margin:0 0 12px;padding:16px;font-size:1.3rem;background:var(--or);color:#111b52}
+.actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px}
+.actions button{margin:0;padding:20px 8px;border-radius:18px;font-size:clamp(1rem,3vw,1.6rem)}
+.actions small{display:block;font-size:.75rem;font-weight:400}
+button.pa{background:#3f57c4;border-color:#3f57c4;color:#fff}
+#question{min-height:32vh;margin:14px 0}
+</style>
+</head>
+<body>
+<main>
+<div class="tableau">
+<div class="case" id="c0"><span id="n0"></span><b id="t0"></b><span id="s0"></span></div>
+<div class="case" id="c1"><span id="n1"></span><b id="t1"></b><span id="s1"></span></div>
+</div>
+<div id="question" aria-live="polite"></div>
+<div>
+<button id="go"></button>
+<div class="actions">
+<button class="ko" id="faux">✗ Erreur<small>touche Retour arrière</small></button>
+<button class="pa" id="passe">➜ Passe<small>touche Retour arrière</small></button>
+<button class="ok" id="bon">✓ Bonne réponse<small>touche Entrée</small></button>
+</div>
+<button id="autre">Changer de candidat (C)</button>
+<button id="voir">Montrer la réponse (R)</button>
+<button id="annuler">Annuler (Z)</button>
+<button id="fenetre">Ouvrir mes réponses</button>
+<button id="raz">Nouvelle partie</button>
+</div>
+<p id="info"></p>
+<dialog id="noms" style="background:var(--panel);color:var(--ink);border:3px solid var(--or);border-radius:20px;padding:24px;max-width:90vw">
+<h2 style="margin-top:0">Qui joue ?</h2>
+<p><label>Premier candidat<br><input id="p0" value="Candidat 1" style="width:100%"></label></p>
+<p><label>Second candidat<br><input id="p1" value="Candidat 2" style="width:100%"></label></p>
+<button id="valider" class="ok">C’est parti</button>
+</dialog>
+<details>
+<summary>Préparer la partie (ne pas ouvrir pendant le partage d’écran)</summary>
+<p>Secondes par candidat <input id="duree" type="number" min="5" step="5" value="60"></p>
+<p>Une question par ligne, sous la forme : question | réponse</p>
+<textarea id="liste" rows="12"></textarea>
+</details>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const exemple=`Quelle couleur donne le mélange rouge et blanc ? | Rose
+À quelle date a lieu la fête nationale française ? | Le 14 juillet
+Combien de faces a un dé ? | Six
+Quelle est la capitale de l’Égypte ? | Le Caire
+Avec quel légume fait-on les frites ? | La pomme de terre
+Dans quel pays se trouve la tour de Pise ? | L’Italie
+Quel légume orange est associé aux lapins ? | La carotte
+Que cache-t-on dans la galette des rois ? | Une fève
+Quelle est la moitié de 90 ? | 45
+De quel pays la feuille d’érable est-elle le symbole ? | Le Canada
+Quel animal est surnommé le roi des animaux ? | Le lion
+Quel est le plus grand pays du monde ? | La Russie
+Quelle est la monnaie la plus utilisée en Afrique ? | Le franc CFA
+Comment appelle-t-on le petit du cheval ? | Le poulain
+Quelle est la capitale du Japon ? | Tokyo
+Que boit la vache ? | De l’eau
+Quel est le mois le plus court ? | Février
+Quelle langue parle-t-on principalement au Brésil ? | Le portugais
+Quelle est la capitale de la Chine ? | Pékin
+Quel insecte fabrique le miel ? | L’abeille
+Dans quel pays a eu lieu la dernière Coupe du Monde de football ? | Aux États-Unis
+Dans quel sport peut-on faire un strike ? | Le bowling
+Combien y a-t-il de jours dans une année bissextile ? | 366 jours
+Dans quelle ville se trouve la statue de la Liberté ? | New York
+Combien font 6 fois 6 ? | 36
+Combien y a-t-il de centimètres dans un mètre ? | 100
+Quelle est la plus haute montagne du monde ? | L’Everest
+Comment s’appelle le sens lié aux yeux ? | La vue
+Quel est le pluriel du mot canal ? | Canaux
+Combien de pattes a une araignée ? | Huit
+De quel pays viennent les nems ? | Le Vietnam
+Quelle année marque la fin de la Seconde Guerre mondiale ? | 1945
+Combien y a-t-il de planètes dans le système solaire ? | Huit
+Combien de nains accompagnent Blanche-Neige ? | Sept
+Comment s’appelle le continent de glace situé à l’extrême sud de la Terre ? | L’Antarctique
+Quelle est la capitale de l’Italie ? | Rome
+En quoi se transforme une chenille ? | En papillon
+Quelle est la plus grosse planète du système solaire ? | Jupiter
+Quelle couleur obtient-on en mélangeant du rouge et du bleu ? | Le violet
+Quelle planète est célèbre pour ses anneaux ? | Saturne
+Sur quel continent se trouve le Brésil ? | L’Amérique du Sud
+Combien de cordes a une guitare classique ? | Six
+Quel est le double de 35 ? | 70
+Quelles sont les trois couleurs primaires ? | Rouge, jaune et bleu
+Quel est le petit du cochon ? | Le porcelet
+Comment s’appelle le mâle de la poule ? | Le coq
+Combien d’anneaux y a-t-il dans le drapeau olympique ? | Cinq
+Quel instrument permet d’indiquer le nord ? | La boussole
+Que doit-on faire à un feu rouge ? | S’arrêter
+Vrai ou faux : les dauphins sont des mammifères ? | Vrai
+Qui a peint La Joconde ? | Léonard de Vinci
+Quelle est la formule chimique de l’eau ? | H2O
+De quel pays vient le ndolé ? | Le Cameroun
+Comment s’appelle le plus grand désert chaud du monde ? | Le Sahara
+Comment appelle-t-on la personne qui distribue le courrier ? | Le facteur
+De quel pays vient la paella ? | L’Espagne
+Quelle est la capitale de la Belgique ? | Bruxelles
+Où se trouvent les pyramides de Gizeh ? | En Égypte
+Quelle couleur obtient-on en mélangeant du rouge et du jaune ? | L’orange
+À partir de quelle température l’eau bout-elle ? | 100 degrés
+Quel est le plus grand animal du monde ? | La baleine bleue
+Qui a découvert l’Amérique en 1492 ? | Christophe Colomb
+Quel fruit porte le même nom que sa couleur ? | L’orange
+Quel héros de la mythologie a été vaincu à cause de son talon ? | Achille
+Quels sont les trois états de l’eau ? | Solide, liquide, gazeux
+Combien y a-t-il de minutes dans une heure ? | Soixante minutes
+Quelle est la capitale de la Russie ? | Moscou
+Quelle est la deuxième lettre de l’alphabet ? | B
+Quelle planète est la plus proche du Soleil ? | Mercure
+Comment s’appelle le disciple qui a trahi Jésus ? | Judas
+Qui a écrit les fables comme Le Corbeau et le Renard ? | Jean de La Fontaine
+En quoi se transforme un têtard ? | En grenouille
+Combien y a-t-il de zéros après la virgule dans un dixième (écrit en chiffres) ? | Aucun
+À quelle date fête-t-on Noël ? | Le 25 décembre
+De quel pays Kim Jong-un est-il le dirigeant ? | La Corée du Nord
+Quelle est la femelle de l’âne ? | L’ânesse
+Roland-Garros est un tournoi de... ? | Tennis
+Quel personnage a le nez qui s’allonge lorsqu’il ment ? | Pinocchio
+Quelle céréale est généralement la base de la farine ? | Le blé
+Quelle fête païenne est associée aux citrouilles ? | Halloween
+Combien de lettres compte l’alphabet français ? | 26
+Quel est le pays le plus peuplé au monde ? | L’Inde
+Quel sport pratiquait le sportif Pelé ? | Le football
+Quel instrument sert à mesurer la température ? | Le thermomètre
+Comment appelle-t-on l’eau à l’état solide ? | La glace
+Qu’est-il arrivé au président J. F. Kennedy ? | Il a été assassiné
+Combien de côtés a un carré ? | Quatre
+Combien de joueurs comporte une équipe de football ? | Onze
+Comment appelle-t-on une personne qui tire à l’arc ? | Un archer
+Quel est l’ancien nom de la RDC ? | Le Zaïre
+Combien de joueurs comporte une équipe de basket classique ? | Cinq
+Quel animal a une poche dans laquelle peut se cacher son petit ? | Le kangourou
+Combien de côtés a un triangle ? | Trois
+Comment appelle-t-on le médecin des animaux ? | Le vétérinaire
+De quelle couleur est une émeraude ? | Verte
+Quel est l’animal terrestre le plus rapide ? | Le guépard
+Quel organe est lié à l’odorat ? | Le nez
+Comment appelle-t-on actuellement les habitants d’Israël ? | Les Israéliens
+Quelle est la capitale de la Grèce ? | Athènes
+Dans quel conte une jeune fille perd-elle une pantoufle de verre ? | Cendrillon
+Quel est l’ingrédient principal du guacamole ? | L’avocat
+Quel est l’ingrédient principal d’une omelette ? | Les œufs
+Quelle ressource naturelle sert à fabriquer de l’essence ? | Le pétrole
+Combien y a-t-il d’heures dans une journée ? | Vingt-quatre
+Avec quel fruit fait-on le vin ? | Le raisin
+Quel est le plus grand océan ? | L’océan Pacifique
+À partir de quelle température l’eau gèle-t-elle ? | Zéro degré
+Combien y a-t-il de grammes dans un kilo ? | Mille
+Quel nombre s’écrit X en chiffres romains ? | Dix
+De quelle couleur est un rubis ? | Rouge
+Comment appelle-t-on un médecin pour les enfants ? | Le pédiatre
+Combien y a-t-il d’années dans un siècle ? | Cent
+Quel animal est surnommé le meilleur ami de l’homme ? | Le chien
+Quel est le petit du mouton ? | L’agneau
+Quelle note vient après le do ? | Le ré
+Combien de pattes a un insecte ? | Six
+De quel pays viennent les burgers ? | L’Allemagne
+Quel organe nous sert à respirer ? | Les poumons
+Quel jour de l’année est connu pour les blagues et les poissons ? | Le 1er avril
+Quel animal porte sa maison sur son dos ? | L’escargot
+Avec quel liquide fabrique-t-on le fromage ? | Le lait`;
+try{$('liste').value=localStorage.getItem('q3')||exemple;$('duree').value=localStorage.getItem('d2')||60;$('p0').value=localStorage.getItem('p0')||'Candidat 1';$('p1').value=localStorage.getItem('p1')||'Candidat 2'}catch(e){$('liste').value=exemple}
+let qs,i,j,temps,scores,tic,etat,montre,histo,popup,avant;
+const duree=()=>Math.max(5,parseFloat($('duree').value)||60);
+const nom=k=>$('p'+k).value.trim()||'Candidat '+(k+1);
+function raz(){
+ clearInterval(tic);
+ qs=$('liste').value.split('\n').filter(l=>l.trim()).map(l=>{const[q,...r]=l.split('|');return[q.trim(),r.join('|').trim()]});
+ i=0;j=0;temps=[duree(),duree()];scores=[0,0];etat='pret';montre=false;histo=[];rendu();
+}
+function affiche(){
+ for(const k of[0,1]){
+  const s=Math.ceil(temps[k]);
+  $('n'+k).textContent=nom(k);
+  $('t'+k).textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+  $('s'+k).textContent='Bonnes réponses : '+scores[k];
+  $('c'+k).classList.toggle('actif',k==j);
+ }
+}
+function rendu(){
+ affiche();
+ const z=$('question');z.textContent='';
+ const q=qs[i];
+ let t;
+ if(etat=='jeu')t=q[0];
+ else if(etat=='fini')t=!temps[0]||!temps[1]?nom(temps[0]?0:1)+' remporte le duel !':'Plus de questions ! '+nom(0)+' : '+scores[0]+', '+nom(1)+' : '+scores[1];
+ else t='Au tour de '+nom(j);
+ z.append(t);
+ if(etat=='jeu'&&montre){const d=document.createElement('div');d.id='reponse';d.textContent=q[1];z.append(d)}
+ $('go').textContent=etat=='jeu'?'Pause (Espace)':'Lancer le chrono de '+nom(j)+' (Espace)';
+ prive();
+}
+function prive(){
+ if(!popup||popup.closed)return;
+ const b=popup.document.body;b.style.font='22px system-ui';b.textContent='';
+ const q=qs[i];
+ [q&&q[0],q&&'Réponse : '+q[1],qs[i+1]&&'Ensuite : '+qs[i+1][0]].forEach(t=>{if(t){const p=popup.document.createElement('p');p.textContent=t;b.append(p)}});
+}
+function decompte(){const m=Date.now();temps[j]=Math.max(0,temps[j]-(m-avant)/1000);avant=m}
+function arret(e){clearInterval(tic);etat=e}
+function top_(){
+ decompte();
+ if(!temps[j]){arret('fini');rendu()}else affiche();
+}
+function go(){
+ if(etat=='fini')return;
+ if(etat=='jeu'){decompte();arret('pause')}
+ else{if(!qs.length){$('info').textContent='Ajoutez au moins une question.';return}
+  etat='jeu';avant=Date.now();tic=setInterval(top_,100)}
+ rendu();
+}
+function repondre(ok){
+ if(etat!='jeu')return;
+ decompte();
+ if(!temps[j]){arret('fini');rendu();return}
+ histo.push([ok,j]);montre=false;i++;
+ if(ok){scores[j]++;arret('pause');j=1-j}
+ if(i>=qs.length)arret('fini');
+ rendu();
+}
+function passer(){
+ if(etat!='jeu')return;
+ decompte();
+ if(!temps[j]){arret('fini');rendu();return}
+ histo.push([false,j,true]);montre=false;i++;
+ if(i>=qs.length)arret('fini');
+ rendu();
+}
+function autre(){if(etat=='jeu'||etat=='fini')return;j=1-j;rendu()}
+function annuler(){
+ if(!histo.length)return;
+ if(etat=='jeu')decompte();
+ const[ok,k,passee]=histo.pop();if(ok)scores[k]--;i--;j=k;montre=false;
+ if(etat!='jeu'||ok)arret('pause');
+ rendu();
+}
+$('go').onclick=go;$('bon').onclick=()=>repondre(true);$('faux').onclick=()=>repondre(false);
+$('voir').onclick=()=>{montre=!montre;rendu()};$('annuler').onclick=annuler;$('autre').onclick=autre;$('passe').onclick=passer;const demander=()=>{$('noms').showModal();$('p0').select()};
+$('raz').onclick=()=>{raz();demander()};
+$('valider').onclick=()=>$('noms').close();
+$('noms').onclose=()=>{$('valider').blur();rendu()};
+$('noms').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('noms').close()}};
+$('fenetre').onclick=()=>{
+ try{popup=window.open('','reponses','width=450,height=350')}catch(e){popup=null}
+ $('info').textContent=popup?'Partagez dans Zoom cette fenêtre de jeu seulement, pas la fenêtre des réponses.':'Fenêtre bloquée : gardez la liste des réponses sur papier ou sur votre téléphone.';
+ prive();
+};
+for(const[id,cle]of[['liste','q3'],['duree','d2'],['p0','p0'],['p1','p1']])$(id).onchange=()=>{try{localStorage.setItem(cle,$(id).value)}catch(e){}raz()};
+document.addEventListener('keydown',e=>{
+ if(/INPUT|TEXTAREA|SUMMARY/.test(e.target.tagName)||e.ctrlKey||e.metaKey||e.repeat||$('noms').open)return;
+ const a={' ':go,Enter:()=>repondre(true),Backspace:()=>repondre(false),r:$('voir').onclick,z:annuler,c:autre}[e.key.length>1?e.key:e.key.toLowerCase()];
+ if(a){e.preventDefault();a()}
+});
+raz();demander();
+</script>
+</body>
+</html>
