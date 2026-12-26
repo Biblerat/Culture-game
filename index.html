@@ -200,6 +200,7 @@ const nom=k=>$('p'+k).value.trim()||'Candidat '+(k+1);
 function raz(){
  clearInterval(tic);
  qs=$('liste').value.split('\n').filter(l=>l.trim()).map(l=>{const[q,...r]=l.split('|');return[q.trim(),r.join('|').trim()]});
+ for(let n=qs.length-1;n>0;n--){const m=Math.floor(Math.random()*(n+1));[qs[n],qs[m]]=[qs[m],qs[n]]}
  i=0;j=0;temps=[duree(),duree()];scores=[0,0];etat='pret';montre=false;histo=[];rendu();
 }
 function affiche(){
